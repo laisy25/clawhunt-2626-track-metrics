@@ -90,24 +90,24 @@ curl -s -X POST "http://127.0.0.1:8080/api/track/metrics/companies" \
 }
 ```
 
-| 字段 | 口径 |
+| 字段（类型） | 口径 |
 | --- | --- |
-| `window` | 只接受 30 / 90；其他值 422 `TRACK_BAD_WINDOW` |
-| `period.start` / `end` | `end = data_as_of`，`start = end - (window-1) 天`，闭区间；窗口锚在数据截至日，不用服务器今天 |
-| `period.data_as_of` | 与响应头 `X-Data-As-Of` 同值：采集水印优先，无水印退回表内该会所最大 `stat_date` |
-| `metrics.active_days` | 窗口内「当天 `event_checkins + resource_browse + resource_publish + resource_match + faq_asks > 0`」的天数；有行但全零不算活跃 |
-| `metrics.event_checkins` | 窗口内 `event_checkins` 求和 |
-| `metrics.resource_actions` | 窗口内 `resource_browse + resource_publish + resource_match` 求和（浏览、发布、对接请求三者之和） |
-| `metrics.resource_breakdown` | 上面三项各自的求和，便于解释「行为」由什么构成 |
-| `metrics.faq_asks` | 窗口内 `faq_asks` 求和 |
-| `metrics.last_active_at` | 窗口内**活跃日**里最晚的 `last_event_at`（原始事件时间，不是日期零点）；没有活跃日则为 `null` |
-| `site_percentiles.p50` / `p90` | 本会所窗口内**全部有数据企业**的 `resource_actions` 分位数（不是本次请求子集的），线性插值 |
-| `site_percentiles.sample_size` | 参与分位数的企业数 |
+| `window`（int） | 只接受 30 / 90；其他值 422 `TRACK_BAD_WINDOW` |
+| `period.start` / `end`（ISO 8601 日期） | `end = data_as_of`，`start = end - (window-1) 天`，闭区间；窗口锚在数据截至日，不用服务器今天 |
+| `period.data_as_of`（ISO 8601 日期） | 与响应头 `X-Data-As-Of` 同值：采集水印优先，无水印退回表内该会所最大 `stat_date` |
+| `metrics.active_days`（int） | 窗口内「当天 `event_checkins + resource_browse + resource_publish + resource_match + faq_asks > 0`」的天数；有行但全零不算活跃 |
+| `metrics.event_checkins`（int） | 窗口内 `event_checkins` 求和 |
+| `metrics.resource_actions`（int） | 窗口内 `resource_browse + resource_publish + resource_match` 求和（浏览、发布、对接请求三者之和） |
+| `metrics.resource_breakdown`（对象，三项均 int） | 上面三项各自的求和，便于解释「行为」由什么构成 |
+| `metrics.faq_asks`（int） | 窗口内 `faq_asks` 求和 |
+| `metrics.last_active_at`（ISO 8601 字符串或 null） | 窗口内**活跃日**里最晚的 `last_event_at`（原始事件时间，不是日期零点）；没有活跃日则为 `null` |
+| `site_percentiles.p50` / `p90`（float 或 null） | 本会所窗口内**全部有数据企业**的 `resource_actions` 分位数（不是本次请求子集的），线性插值 |
+| `site_percentiles.sample_size`（int） | 参与分位数的企业数 |
 | `site_percentiles.method` | PostgreSQL 为 `percentile_cont`，SQLite 为 `linear_interpolation`，两者数值一致（PG 用例里有逐值对照） |
-| `health_score.resource_hall_behavior.weight` | 0.2，即健康分里「资源大厅行为」占 20% |
-| `health_score.resource_hall_behavior.raw` | 该分项归一化前的原始值（四项，含 `resource_actions`） |
-| `…normalized` | `min(1, resource_actions / 本会所 P90)`；本会所 P90 为 0 时记 0（不除零） |
-| `…weighted_points` | `normalized × 0.2 × 100`，即该分项在百分制健康分里的得分 |
+| `health_score.resource_hall_behavior.weight`（float，0.2） | 0.2，即健康分里「资源大厅行为」占 20% |
+| `health_score.resource_hall_behavior.raw`（对象，四项均 int） | 该分项归一化前的原始值（四项，含 `resource_actions`） |
+| `…normalized`（float，0.0–1.0） | `min(1, resource_actions / 本会所 P90)`；本会所 P90 为 0 时记 0（不除零） |
+| `…weighted_points`（float，0–20） | `normalized × 0.2 × 100`，即该分项在百分制健康分里的得分 |
 
 批量响应比单查多一层：`requested`（请求条数）、`returned`（有数据的条数）、`items`（与请求同序、已去重）、
 `missing`（本会所窗口内无数据的企业 id）。`site_percentiles` 与 `period` 在顶层给一次，`items` 里也各带一份，
