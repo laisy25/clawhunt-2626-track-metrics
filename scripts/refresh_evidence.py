@@ -74,7 +74,7 @@ def main() -> int:
     pg_url = os.environ.get("TRACK_DATABASE_URL") or ""
     is_pg = pg_url.startswith("postgresql")
 
-    print("[1/5] pytest 全量")
+    print("[1/6] pytest 全量")
     code, out = run([sys.executable, "-m", "pytest"])
     write("tests.txt", out)
     if code != 0:
@@ -96,7 +96,7 @@ def main() -> int:
 
     base_db = (urlsplit(pg_url).path or "/track2626").lstrip("/") or "track2626"
 
-    print("[2/5] PostgreSQL 迁移（alembic upgrade head）")
+    print("[2/6] PostgreSQL 迁移（alembic upgrade head）")
     mig_url = ensure_database(pg_url, f"{base_db}_mig")
     code, out = run([sys.executable, "scripts/init_db.py"], env_extra={"TRACK_DATABASE_URL": mig_url})
     write("pg-migrate.txt", out)
@@ -104,7 +104,7 @@ def main() -> int:
         print(out[-3000:])
         return code
 
-    print("[3/5] PostgreSQL 批量基准（200 家 / 90 天）")
+    print("[3/6] PostgreSQL 批量基准（200 家 / 90 天）")
     bench_url = ensure_database(pg_url, f"{base_db}_bench")
     code, out = run([sys.executable, "scripts/bench_batch.py"], env_extra={"TRACK_DATABASE_URL": bench_url})
     if not (EVIDENCE / "batch-bench.txt").exists():
@@ -113,7 +113,7 @@ def main() -> int:
     if code != 0:
         return code
 
-    print("[4/5] PostgreSQL 实跑（percentile_cont 对照 + 部分唯一索引）")
+    print("[4/6] PostgreSQL 实跑（percentile_cont 对照 + 部分唯一索引）")
     live_url = ensure_database(pg_url, f"{base_db}_live")
     code, out = run(
         [sys.executable, "-m", "pytest", "tests/test_07_pg_dialect.py", "-v"],
@@ -124,13 +124,26 @@ def main() -> int:
         print(out[-3000:])
         return code
 
-    print("[5/5] 真 HTTP 冒烟")
+    print("[5/6] 真 HTTP 冒烟")
     http_url = ensure_database(pg_url, f"{base_db}_http")
     code, out = run([sys.executable, "scripts/http_demo.py"], env_extra={"TRACK_DATABASE_URL": http_url})
     write("http-demo.txt", out)
     if code != 0:
         print(out[-3000:])
         return code
+
+    capacity_url = os.environ.get("TRACK_CAPACITY_URL")
+    if capacity_url:
+        print("[6/6] 容量视角（1 万家企业 / 90 万行）")
+        code, out = run(
+            [sys.executable, "scripts/bench_capacity.py"],
+            env_extra={"TRACK_CAPACITY_URL": capacity_url},
+        )
+        print(out)
+        if code != 0:
+            return code
+    else:
+        print("[6/6] 未设置 TRACK_CAPACITY_URL：跳过容量视角（不影响四条验收的证据）")
 
     print("证据已刷新")
     return 0

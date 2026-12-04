@@ -37,6 +37,8 @@ class Settings:
     max_batch_size: int = 200
     allowed_windows: tuple[int, ...] = (30, 90)
     data_as_of_header: str = "X-Data-As-Of"
+    percentile_cache_ttl_seconds: float = 60.0
+    percentile_cache_max_entries: int = 256
     sql_echo: bool = False
 
     @classmethod
@@ -49,6 +51,12 @@ class Settings:
             required_permission=os.environ.get("TRACK_REQUIRED_PERMISSION", "track.metrics.read"),
             allow_header_principal=_as_bool(os.environ.get("TRACK_ALLOW_HEADER_PRINCIPAL")),
             max_batch_size=int(os.environ.get("TRACK_MAX_BATCH_SIZE", "200")),
+            percentile_cache_ttl_seconds=float(
+                os.environ.get("TRACK_PERCENTILE_CACHE_TTL", "60")
+            ),
+            percentile_cache_max_entries=int(
+                os.environ.get("TRACK_PERCENTILE_CACHE_MAX_ENTRIES", "256")
+            ),
             sql_echo=_as_bool(os.environ.get("TRACK_SQL_ECHO")),
         )
 

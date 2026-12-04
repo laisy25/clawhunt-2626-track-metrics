@@ -31,6 +31,7 @@ python -m pytest
 # 4) 真 PostgreSQL 16 上的批量基准与证据刷新
 export TRACK_DATABASE_URL="postgresql+psycopg://postgres@127.0.0.1:5437/track2626"
 python scripts/bench_batch.py                # 200 家 / 90 天，P95 < 300ms 才算过
+python scripts/bench_capacity.py             # 可选：1 万家 / 90 万行的容量视角
 python scripts/refresh_evidence.py           # 一次刷新 evidence/ 下全部证据
 ```
 
@@ -59,7 +60,7 @@ curl -s -X POST "http://127.0.0.1:8080/api/track/metrics/companies" \
 | `app/auth.py` | 调用方识别（IAM 桩）：service/employee 放行、member 403 |
 | `app/models.py` | `track_daily_company`、`track_ingest_watermark` |
 | `migrations/versions/0001_track_metrics.py` | 建表、5 条 CHECK、3 个索引（含部分唯一索引） |
-| `tests/` | 70 个用例（69 通过 + 1 个 PG 实跑按环境跳过），覆盖四条验收 + 边界 + 迁移 + PG 方言 |
+| `tests/` | 78 个用例（77 通过 + 1 个 PG 实跑按环境跳过），覆盖四条验收 + 边界 + 迁移 + PG 方言 + 分位数缓存 |
 | `scripts/` | 建库、演示数据、批量基准、HTTP 冒烟、证据刷新 |
 | `evidence/` | 测试与实跑记录（见文末） |
 
@@ -121,6 +122,7 @@ curl -s -X POST "http://127.0.0.1:8080/api/track/metrics/companies" \
 | 租户与会所 | 请求头 `X-Org-Id` / `X-Site-Id` | 由网关从登录上下文透传，不接受请求体自报；缺失 400、非法 UUID 400 |
 | 调用方身份 | `Authorization: Bearer <token>` + 环境变量白名单 | `TRACK_SERVICE_TOKENS` / `TRACK_EMPLOYEE_TOKENS` / `TRACK_MEMBER_TOKENS` |
 | 数据库连接 | 环境变量 `TRACK_DATABASE_URL` | 代码里不落任何连接串与密钥 |
+| 分位数缓存 | `TRACK_PERCENTILE_CACHE_TTL` / `TRACK_PERCENTILE_CACHE_MAX_ENTRIES` | 默认 60s / 256 条，TTL 置 0 表示关缓存 |
 | 会员企业主数据 | S2-CRM（未落地） | 本单只存 `company_id` UUID，不建外键、不校验存在性；落地后补 FK 与名称冗余 |
 
 写入侧约定（采集模块对接点）：同一 `(site_id, company_id, stat_date)` 只保留一行未删记录；
@@ -157,11 +159,11 @@ curl -s -X POST "http://127.0.0.1:8080/api/track/metrics/companies" \
 实测（`evidence/batch-bench.txt`，PostgreSQL 16.9 + uvicorn + 真 HTTP，240 家 × 90 天，取其中 200 家、窗口 90 天、40 次采样）：
 
 ```
-p50=30.4ms  p95=32.7ms  p99=33.0ms  max=33.0ms   （预算 P95 < 300ms）
+cold_first_request=47.1ms（分位数缓存为空那一次）  warm p50=15.5ms  p95=18.2ms  p99=18.7ms
 dataset_checksum_sha256=c8e01542cf00c4294545e25fddb237a960c5f80c8fd9754d4f6eb07ec4004604
 ```
 
-进程内 SQLite 同口径为 `p95=64.3ms`（`evidence/batch-bench-sqlite.txt`），单请求真 HTTP 约 32ms（`evidence/http-demo.txt`）。
+进程内 SQLite 同口径为 `p95=34.2ms`（`evidence/batch-bench-sqlite.txt`），单请求真 HTTP 约 19ms（`evidence/http-demo.txt`）。
 
 基准数据集可核对，不靠口头描述：
 
@@ -174,6 +176,17 @@ dataset_checksum_sha256=c8e01542cf00c4294545e25fddb237a960c5f80c8fd9754d4f6eb07e
 生产考量：
 
 * 读写分离/只读副本：接口只读，可整体指向只读库；单次批量是一条聚合 + 一条分位数查询，无 N+1。
+* 分位数缓存：P50/P90 要扫全会所窗口内的日汇总，是按会话所规模变慢的唯一一段。按
+  `(org, site, window, data_as_of)` 做进程内缓存（TTL 默认 60s，`TRACK_PERCENTILE_CACHE_TTL` 可调，
+  `TRACK_PERCENTILE_CACHE_MAX_ENTRIES` 限条数）；键里带数据截至日，水印一推进就换键，不会拿旧基准归一化新数据。
+  企业自身指标从不进缓存，同一天补数立刻可见。
+* 容量实测（`evidence/capacity-10k.txt`，PG 16.9，1 万家企业 × 90 天 = 90 万行、333 MB 表 + 198 MB 索引）：
+  批量 200 家稳态 P95 = 18.1 ms，单企业 P95 = 4.5 ms；冷启动第一枪 180 ms（分位数缓存为空、要扫完 90 万行那次），
+  上线预热或按天把分位数物化到汇总表即可覆盖。客户实际约 100 家会员，240 家规模下 P95 = 18.2 ms。
+* 统计信息：批量装载/回补历史后要 `ANALYZE track_daily_company`（生产由 autovacuum 负责）。
+  统计信息缺失时规划器会把日期范围扫成全表，实测同一条批量从 11 ms 退化到 317 ms——
+  这是本单踩到并已写进基准脚本的坑，不是接口设计问题。
+* 降级策略：缓存过期或清空后退化为现算，只慢不坏；库不可用时快速失败回 5xx，不返回零值。
 * 超时与失败：数据库异常快速失败并回 5xx，不静默返回空指标；客户端按 `missing` 处理无数据企业，不重试。
 * 幂等：GET/POST 都是只读，天然幂等；重复调用不产生副作用。
 * 无境外 SDK、无外部网络依赖；密钥只从环境变量读。
@@ -202,9 +215,10 @@ dataset_checksum_sha256=c8e01542cf00c4294545e25fddb237a960c5f80c8fd9754d4f6eb07e
 
 | 文件 | 内容 |
 | --- | --- |
-| `evidence/tests.txt` | `python -m pytest` 全量输出：69 passed, 1 skipped（跳过的是未设置 `TRACK_PG_URL` 的 PG 实跑） |
+| `evidence/tests.txt` | `python -m pytest` 全量输出：77 passed, 1 skipped（跳过的是未设置 `TRACK_PG_URL` 的 PG 实跑） |
 | `evidence/batch-bench.txt` | PostgreSQL 16.9 + uvicorn，200 家 / 90 天批量基准 |
 | `evidence/batch-bench-dataset.txt` | 基准数据集清单：200 个企业 id + 选取规则 + sha256 指纹 |
+| `evidence/capacity-10k.txt` | 容量视角：1 万家企业 / 90 万行下的冷启动与稳态延迟 |
 | `evidence/batch-bench-sqlite.txt` | 进程内 SQLite 同口径基准采样 |
 | `evidence/pg-migrate.txt` | PG 上 `alembic upgrade head` |
 | `evidence/pg-live.txt` | PG 实跑：`percentile_cont` 与 Python 线性插值逐值对照、部分唯一索引生效、接口口径 |

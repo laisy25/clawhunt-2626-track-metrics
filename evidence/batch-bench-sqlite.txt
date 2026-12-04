@@ -6,7 +6,7 @@ plugins: anyio-4.15.1, hypothesis-6.170.28, cov-7.1.0, rerunfailures-16.7, xdist
 collected 5 items
 
 tests\test_02_batch_benchmark.py 
-[batch-bench] companies=200 window=90 iterations=40 p50=54.3ms p95=72.5ms p99=77.7ms max=78.6ms budget=300ms
+[batch-bench] companies=200 window=90 iterations=40 p50=31.4ms p95=34.2ms p99=35.0ms max=35.1ms budget=300ms
 .....
 
 ============================== warnings summary ===============================
@@ -15,4 +15,4 @@ tests\test_02_batch_benchmark.py
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-======================== 5 passed, 1 warning in 3.50s =========================
+======================== 5 passed, 1 warning in 2.45s =========================

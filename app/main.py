@@ -23,6 +23,7 @@ from .config import Settings
 from .db import Base, build_session_factory, create_engine_from_url
 from .errors import TrackError
 from .metrics import (
+    PercentileCache,
     company_aggregates,
     company_payload,
     period_for,
@@ -99,6 +100,9 @@ def create_app(
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = session_factory
+    app.state.percentile_cache = PercentileCache(
+        settings.percentile_cache_ttl_seconds, settings.percentile_cache_max_entries
+    )
 
     @app.exception_handler(TrackError)
     async def _track_error(_request: Request, exc: TrackError) -> JSONResponse:
@@ -165,7 +169,9 @@ def create_app(
                     "data_as_of": data_as_of.isoformat(),
                 },
             )
-        p50, p90, sample, method = site_percentiles(session, org_id, site_id, period)
+        p50, p90, sample, method = site_percentiles(
+            session, org_id, site_id, period, request.app.state.percentile_cache
+        )
         _as_of_header(response, settings, data_as_of)
         return company_payload(
             agg,
@@ -211,7 +217,9 @@ def create_app(
         # 去重但保序：响应顺序与请求顺序一致，调用方不用再对位
         unique_ids = list(dict.fromkeys(body.company_ids))
         aggs = company_aggregates(session, org_id, site_id, period, unique_ids)
-        p50, p90, sample, method = site_percentiles(session, org_id, site_id, period)
+        p50, p90, sample, method = site_percentiles(
+            session, org_id, site_id, period, request.app.state.percentile_cache
+        )
         items = [
             company_payload(
                 aggs[cid],

@@ -1,4 +1,4 @@
-﻿"""测试夹具：每个用例一个独立 SQLite 文件库 + 独立 app，不连 Docker、不连云账号。
+"""测试夹具：每个用例一个独立 SQLite 文件库 + 独立 app，不连 Docker、不连云账号。
 
 生产方言（PostgreSQL 16）另由 `tests/test_07_pg_dialect.py` 覆盖：元数据编译校验恒定跑，
 设了 `TRACK_PG_URL` 时再在真 PostgreSQL 上跑一遍同口径对照（evidence/pg-live.txt）。
@@ -31,7 +31,12 @@ from tests.support import (  # noqa: E402
 
 
 def _make_ctx(
-    tmp_path, *, tag: str = "default", allow_header_principal: bool = False, max_batch_size: int = 200
+    tmp_path,
+    *,
+    tag: str = "default",
+    allow_header_principal: bool = False,
+    max_batch_size: int = 200,
+    cache_ttl: float = 60.0,
 ) -> Ctx:
     db_url = f"sqlite+pysqlite:///{tmp_path / f'track-metrics-{tag}.db'}"
     engine = create_engine_from_url(db_url)
@@ -44,6 +49,7 @@ def _make_ctx(
         member_tokens=(MEMBER_TOKEN,),
         allow_header_principal=allow_header_principal,
         max_batch_size=max_batch_size,
+        percentile_cache_ttl_seconds=cache_ttl,
     )
     app = create_app(settings=settings, engine=engine, session_factory=factory)
     with factory() as session:
@@ -67,6 +73,12 @@ def strict_batch_ctx(tmp_path):
 def header_principal_ctx(tmp_path):
     """联调模式：IAM 未接入时允许请求头直报身份（生产默认关闭）。"""
     return _make_ctx(tmp_path, tag="header", allow_header_principal=True)
+
+
+@pytest.fixture()
+def nocache_ctx(tmp_path):
+    """关掉分位数缓存的应用：用来证明缓存只影响耗时、不影响数值。"""
+    return _make_ctx(tmp_path, tag="nocache", cache_ttl=0)
 
 
 @pytest.fixture()

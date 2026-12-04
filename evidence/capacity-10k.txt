@@ -1,0 +1,15 @@
+capacity benchmark · PostgreSQL 16.9 · uvicorn over 127.0.0.1
+companies=10000 rows=900000 days=90 data_as_of=2026-12-04
+table_rows_verified=900000 table_size=333 MB index_size=198 MB
+seed_seconds=36.7
+
+batch 200 companies / window 90d:
+  cold_first_request=180.4ms  （分位数缓存为空，全会所扫描真跑一遍）
+  warm p50=14.1ms  p95=18.1ms  p99=18.2ms  max=18.2ms  mean=14.5ms
+single company / window 90d:
+  warm p50=3.6ms  p95=4.5ms  mean=3.6ms
+
+percentile_cache: {'enabled': True, 'ttl_seconds': 60.0, 'max_entries': 256, 'entries': 1, 'hits': 43, 'misses': 1, 'computes': 1}
+
+budget_at_200_companies=P95<300ms（冷启动）->  PASS
+budget_at_200_companies=P95<300ms（稳态）->  PASS

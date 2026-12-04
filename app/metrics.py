@@ -13,7 +13,10 @@
 from __future__ import annotations
 
 import math
+import threading
+import time
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
@@ -206,22 +209,106 @@ def _site_percentiles_pg(session, org_id: uuid.UUID, site_id: uuid.UUID, period:
     return (None if p50 is None else float(p50), None if p90 is None else float(p90), int(sample or 0))
 
 
+class PercentileCache:
+    """会所分位数的进程内缓存：TTL + 条数上限 + 命中统计。
+
+    键是 `(org, site, window, data_as_of)`：采集水印一推进键就变，不会拿上一批数据的
+    P50/P90 去归一化新数据；TTL 只是兜底（比如有人在同一天补历史行）。
+    `ttl_seconds <= 0` 表示关缓存，压测冷路径时用。
+    """
+
+    def __init__(self, ttl_seconds: float = 60.0, max_entries: int = 256) -> None:
+        self.ttl_seconds = float(ttl_seconds)
+        self.max_entries = max(1, int(max_entries))
+        self._store: OrderedDict[tuple, tuple[float, tuple]] = OrderedDict()
+        self._lock = threading.Lock()
+        self.hits = 0
+        self.misses = 0
+        self.computes = 0
+
+    @property
+    def enabled(self) -> bool:
+        return self.ttl_seconds > 0
+
+    def get(self, key: tuple) -> tuple | None:
+        if not self.enabled:
+            return None
+        with self._lock:
+            item = self._store.get(key)
+            if item is None:
+                self.misses += 1
+                return None
+            expires_at, value = item
+            if expires_at < time.monotonic():
+                self._store.pop(key, None)
+                self.misses += 1
+                return None
+            self._store.move_to_end(key)
+            self.hits += 1
+            return value
+
+    def put(self, key: tuple, value: tuple) -> None:
+        if not self.enabled:
+            return
+        with self._lock:
+            self.computes += 1
+            self._store[key] = (time.monotonic() + self.ttl_seconds, value)
+            self._store.move_to_end(key)
+            while len(self._store) > self.max_entries:
+                self._store.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._store.clear()
+
+    def stats(self) -> dict:
+        with self._lock:
+            return {
+                "enabled": self.enabled,
+                "ttl_seconds": self.ttl_seconds,
+                "max_entries": self.max_entries,
+                "entries": len(self._store),
+                "hits": self.hits,
+                "misses": self.misses,
+                "computes": self.computes,
+            }
+
+
 def site_percentiles(
-    session, org_id: uuid.UUID, site_id: uuid.UUID, period: Period
+    session,
+    org_id: uuid.UUID,
+    site_id: uuid.UUID,
+    period: Period,
+    cache: "PercentileCache | None" = None,
 ) -> tuple[float | None, float | None, int, str]:
-    """返回 (p50, p90, 样本企业数, 实现方式)。两种实现结果在测试里逐值对齐。"""
+    """返回 (p50, p90, 样本企业数, 实现方式)。两种实现结果在测试里逐值对齐。
+
+    分位数要扫全会所窗口内的日汇总，会所规模上千家后这是本条接口最贵的一段；
+    因此允许按 `(org, site, window, data_as_of)` 缓存：数据截至日一变键就变，
+    不会读到旧口径；缓存只影响耗时，不影响数值。
+    """
+    key = (str(org_id), str(site_id), period.window, period.end.isoformat())
+    if cache is not None:
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+
     backend = session.get_bind().dialect.name
     if backend == "postgresql":
         p50, p90, sample = _site_percentiles_pg(session, org_id, site_id, period)
-        return p50, p90, sample, "percentile_cont"
-    aggs = company_aggregates(session, org_id, site_id, period)
-    values = [agg.resource_actions for agg in aggs.values()]
-    return (
-        percentile_cont(values, 0.5),
-        percentile_cont(values, 0.9),
-        len(values),
-        "linear_interpolation",
-    )
+        result = (p50, p90, sample, "percentile_cont")
+    else:
+        aggs = company_aggregates(session, org_id, site_id, period)
+        values = [agg.resource_actions for agg in aggs.values()]
+        result = (
+            percentile_cont(values, 0.5),
+            percentile_cont(values, 0.9),
+            len(values),
+            "linear_interpolation",
+        )
+    if cache is not None:
+        cache.put(key, result)
+    return result
 
 
 def resource_hall_subitem(agg: CompanyAgg, p50: float | None, p90: float | None) -> dict:

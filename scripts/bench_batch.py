@@ -74,6 +74,11 @@ def main() -> int:
     factory = build_session_factory(engine)
     with factory() as session:
         ids = seed_demo(session, companies=COMPANIES, days=DAYS, as_of=DEMO_AS_OF)
+    if engine.dialect.name == "postgresql":
+        # 批量装载后补统计信息，否则规划器可能把日期范围扫成全表（生产由 autovacuum 负责）
+        with engine.connect() as conn:
+            conn.execute(text("ANALYZE track_daily_company"))
+            conn.commit()
 
     # 数据集自证：200 个 id、选取规则、指纹一起落盘，验收时可逐项核对
     chosen = ids[:BATCH]
@@ -100,6 +105,12 @@ def main() -> int:
 
     lines: list[str] = []
     with LocalServer(app) as server, server.client(timeout=60.0) as client:
+        # 冷启动一枪：分位数缓存为空（缓存开时最能反映最坏一次）
+        began = time.perf_counter()
+        cold = client.post("/api/track/metrics/companies", json=payload, headers=headers)
+        cold_ms = (time.perf_counter() - began) * 1000
+        assert cold.status_code == 200, cold.text
+
         for _ in range(WARMUP):
             probe = client.post("/api/track/metrics/companies", json=payload, headers=headers)
             assert probe.status_code == 200, probe.text
@@ -135,7 +146,11 @@ def main() -> int:
     lines.append(f"dataset_checksum_sha256={checksum}  (200 ids in evidence/batch-bench-dataset.txt)")
     lines.append(f"selection=按 i 升序取前 {BATCH} 家，企业 id = uuid(int=0x2000_0000_0000_4000_8000_0000_00000000 + i)")
     lines.append("")
-    lines.append(f"p50={p50:.1f}ms  p95={p95:.1f}ms  p99={p99:.1f}ms  max={max(samples):.1f}ms")
+    lines.append(
+        f"cold_first_request={cold_ms:.1f}ms（分位数缓存为空那一次）  "
+        f"warm p50={p50:.1f}ms  p95={p95:.1f}ms  p99={p99:.1f}ms  max={max(samples):.1f}ms"
+    )
+    lines.append("")
     lines.append(f"mean={statistics.fmean(samples):.1f}ms  min={min(samples):.1f}ms")
     lines.append("")
     lines.append("PASS" if p95 < BUDGET_MS else "FAIL")

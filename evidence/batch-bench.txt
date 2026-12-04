@@ -4,8 +4,9 @@ data_as_of=2026-12-04
 dataset_checksum_sha256=c8e01542cf00c4294545e25fddb237a960c5f80c8fd9754d4f6eb07ec4004604  (200 ids in evidence/batch-bench-dataset.txt)
 selection=按 i 升序取前 200 家，企业 id = uuid(int=0x2000_0000_0000_4000_8000_0000_00000000 + i)
 
-p50=30.4ms  p95=32.7ms  p99=33.0ms  max=33.0ms
-mean=30.4ms  min=27.7ms
+cold_first_request=47.1ms（分位数缓存为空那一次）  warm p50=15.5ms  p95=18.2ms  p99=18.7ms  max=18.7ms
+
+mean=15.8ms  min=13.9ms
 
 PASS
 budget: P95 < 300ms
