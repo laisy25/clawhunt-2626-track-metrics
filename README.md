@@ -110,7 +110,10 @@ curl -s -X POST "http://127.0.0.1:8080/api/track/metrics/companies" \
 | `…weighted_points`（float，0–20） | `normalized × 0.2 × 100`，即该分项在百分制健康分里的得分 |
 
 批量响应比单查多一层：`requested`（请求条数）、`returned`（有数据的条数）、`items`（与请求同序、已去重）、
-`missing`（本会所窗口内无数据的企业 id）。`site_percentiles` 与 `period` 在顶层给一次，`items` 里也各带一份，
+`missing`（本会所窗口内无数据的企业 id）。
+
+`missing` 契约：它只表示「该企业在本会所窗口内没有任何未删的日汇总」，**不代表企业不存在**（CRM 主数据未落地，本服务不做存在性校验）。
+调用方按「无数据」处理即可（指标记 0 或跳过），不要用它判断会员是否有效，也不要自动重试。`site_percentiles` 与 `period` 在顶层给一次，`items` 里也各带一份，
 调用方不必自己对齐。
 
 ## 四、数据来源与写入约定
@@ -156,6 +159,7 @@ curl -s -X POST "http://127.0.0.1:8080/api/track/metrics/companies" \
 * 聚合在数据库内 `GROUP BY company_id` 完成，应用层只拿「每企业一行」的结果（240 家 = 240 行），
   不把 2 万行日明细搬回进程；分位数在 PG 侧走 `percentile_cont(...) WITHIN GROUP`。
 
+判据：**P95 只统计稳态采样**（5 次预热后 40 次），冷启动首枪单列、不计入 P95；这样「缓存冷/热」不会把验收数字搅成两个口径。
 实测（`evidence/batch-bench.txt`，PostgreSQL 16.9 + uvicorn + 真 HTTP，240 家 × 90 天，取其中 200 家、窗口 90 天、40 次采样）：
 
 ```
