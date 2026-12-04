@@ -1,9 +1,11 @@
 batch benchmark · PostgreSQL 16.9 · uvicorn over 127.0.0.1
 companies=240 requested=200 window=90d iterations=40
 data_as_of=2026-12-04
+dataset_checksum_sha256=c8e01542cf00c4294545e25fddb237a960c5f80c8fd9754d4f6eb07ec4004604  (200 ids in evidence/batch-bench-dataset.txt)
+selection=按 i 升序取前 200 家，企业 id = uuid(int=0x2000_0000_0000_4000_8000_0000_00000000 + i)
 
-p50=31.6ms  p95=33.1ms  p99=34.1ms  max=34.2ms
-mean=31.7ms  min=29.9ms
+p50=30.4ms  p95=32.7ms  p99=33.0ms  max=33.0ms
+mean=30.4ms  min=27.7ms
 
 PASS
 budget: P95 < 300ms

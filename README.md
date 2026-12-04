@@ -59,7 +59,7 @@ curl -s -X POST "http://127.0.0.1:8080/api/track/metrics/companies" \
 | `app/auth.py` | 调用方识别（IAM 桩）：service/employee 放行、member 403 |
 | `app/models.py` | `track_daily_company`、`track_ingest_watermark` |
 | `migrations/versions/0001_track_metrics.py` | 建表、5 条 CHECK、3 个索引（含部分唯一索引） |
-| `tests/` | 69 个用例（68 通过 + 1 个 PG 实跑按环境跳过），覆盖四条验收 + 边界 + 迁移 + PG 方言 |
+| `tests/` | 70 个用例（69 通过 + 1 个 PG 实跑按环境跳过），覆盖四条验收 + 边界 + 迁移 + PG 方言 |
 | `scripts/` | 建库、演示数据、批量基准、HTTP 冒烟、证据刷新 |
 | `evidence/` | 测试与实跑记录（见文末） |
 
@@ -157,10 +157,19 @@ curl -s -X POST "http://127.0.0.1:8080/api/track/metrics/companies" \
 实测（`evidence/batch-bench.txt`，PostgreSQL 16.9 + uvicorn + 真 HTTP，240 家 × 90 天，取其中 200 家、窗口 90 天、40 次采样）：
 
 ```
-p50=31.6ms  p95=33.1ms  p99=34.1ms  max=34.2ms   （预算 P95 < 300ms）
+p50=30.4ms  p95=32.7ms  p99=33.0ms  max=33.0ms   （预算 P95 < 300ms）
+dataset_checksum_sha256=c8e01542cf00c4294545e25fddb237a960c5f80c8fd9754d4f6eb07ec4004604
 ```
 
-进程内 SQLite 同口径为 `p95=64.3ms`（`evidence/batch-bench-sqlite.txt`），单请求真 HTTP 约 36ms（`evidence/http-demo.txt`）。
+进程内 SQLite 同口径为 `p95=64.3ms`（`evidence/batch-bench-sqlite.txt`），单请求真 HTTP 约 32ms（`evidence/http-demo.txt`）。
+
+基准数据集可核对，不靠口头描述：
+
+* 企业 id 由固定规则生成：第 i 家 = `uuid(int=0x2000_0000_0000_4000_8000_0000_00000000 + i)`，i = 0..239；
+* 参与基准的 200 家 = 按 i 升序取前 200 家（`demo_company_ids(240)[:200]`）；
+* 200 个 id 逐行落在 `evidence/batch-bench-dataset.txt`，并带 sha256 指纹；数据集一改指纹必变，
+  `test_acceptance2_benchmark_dataset_is_reproducible` 会先红；
+* 复跑：`python scripts/bench_batch.py`（同一个生成器、同一批 200 家、同一窗口）。
 
 生产考量：
 
@@ -193,8 +202,9 @@ p50=31.6ms  p95=33.1ms  p99=34.1ms  max=34.2ms   （预算 P95 < 300ms）
 
 | 文件 | 内容 |
 | --- | --- |
-| `evidence/tests.txt` | `python -m pytest` 全量输出：68 passed, 1 skipped（跳过的是未设置 `TRACK_PG_URL` 的 PG 实跑） |
+| `evidence/tests.txt` | `python -m pytest` 全量输出：69 passed, 1 skipped（跳过的是未设置 `TRACK_PG_URL` 的 PG 实跑） |
 | `evidence/batch-bench.txt` | PostgreSQL 16.9 + uvicorn，200 家 / 90 天批量基准 |
+| `evidence/batch-bench-dataset.txt` | 基准数据集清单：200 个企业 id + 选取规则 + sha256 指纹 |
 | `evidence/batch-bench-sqlite.txt` | 进程内 SQLite 同口径基准采样 |
 | `evidence/pg-migrate.txt` | PG 上 `alembic upgrade head` |
 | `evidence/pg-live.txt` | PG 实跑：`percentile_cont` 与 Python 线性插值逐值对照、部分唯一索引生效、接口口径 |

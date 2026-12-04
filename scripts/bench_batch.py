@@ -35,6 +35,8 @@ from scripts.demo_data import (  # noqa: E402
     DEMO_ORG,
     DEMO_SERVICE_TOKEN,
     DEMO_SITE,
+    dataset_checksum,
+    dataset_manifest,
     reset_schema,
     seed_demo,
 )
@@ -72,6 +74,15 @@ def main() -> int:
     factory = build_session_factory(engine)
     with factory() as session:
         ids = seed_demo(session, companies=COMPANIES, days=DAYS, as_of=DEMO_AS_OF)
+
+    # 数据集自证：200 个 id、选取规则、指纹一起落盘，验收时可逐项核对
+    chosen = ids[:BATCH]
+    checksum = dataset_checksum(chosen)
+    manifest_path = ROOT / "evidence" / "batch-bench-dataset.txt"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(
+        dataset_manifest(ids, batch=BATCH, days=DAYS, as_of=DEMO_AS_OF), encoding="utf-8", newline="\n"
+    )
 
     settings = Settings(
         database_url=url,
@@ -121,6 +132,8 @@ def main() -> int:
     lines.append("batch benchmark · PostgreSQL " + version + " · uvicorn over 127.0.0.1")
     lines.append(f"companies={COMPANIES} requested={BATCH} window={DAYS}d iterations={ITERATIONS}")
     lines.append(f"data_as_of={DEMO_AS_OF.isoformat()}")
+    lines.append(f"dataset_checksum_sha256={checksum}  (200 ids in evidence/batch-bench-dataset.txt)")
+    lines.append(f"selection=按 i 升序取前 {BATCH} 家，企业 id = uuid(int=0x2000_0000_0000_4000_8000_0000_00000000 + i)")
     lines.append("")
     lines.append(f"p50={p50:.1f}ms  p95={p95:.1f}ms  p99={p99:.1f}ms  max={max(samples):.1f}ms")
     lines.append(f"mean={statistics.fmean(samples):.1f}ms  min={min(samples):.1f}ms")

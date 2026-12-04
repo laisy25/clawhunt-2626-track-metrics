@@ -122,3 +122,31 @@ def test_acceptance2_exactly_200_is_allowed(bench_ctx):
     response = ctx.batch(company_ids[:200], window=30)
     assert response.status_code == 200, response.text
     assert response.json()["returned"] == 200
+
+
+def test_acceptance2_benchmark_dataset_is_reproducible(bench_ctx):
+    """基准数据集可核对：200 个 id 由固定规则生成，指纹与清单文件一致。
+
+    验收时按 evidence/batch-bench-dataset.txt 里的 200 行逐项对 id，再对 sha256 即可；
+    数据集一改，指纹必然变，这条用例会先红。
+    """
+    from pathlib import Path
+
+    from scripts.demo_data import dataset_checksum, demo_company_ids
+
+    ctx, company_ids = bench_ctx
+    expected = demo_company_ids(240)[:BATCH_SIZE]
+    assert company_ids == demo_company_ids(240)
+    assert dataset_checksum(expected) == dataset_checksum(company_ids[:BATCH_SIZE])
+
+    manifest_path = Path(__file__).resolve().parents[1] / "evidence" / "batch-bench-dataset.txt"
+    manifest = manifest_path.read_text(encoding="utf-8").splitlines()
+    body = [line for line in manifest if line and line[0].isdigit()]
+    assert len(body) == BATCH_SIZE
+    ids_in_manifest = [line.split(",", 1)[1] for line in body]
+    assert ids_in_manifest == [str(item) for item in expected]
+    assert f"checksum_sha256={dataset_checksum(expected)}" in manifest[4]
+    assert manifest[2].startswith("companies_total=240")
+    assert "requested=200" in manifest[2]
+    assert "选择" in manifest[2] or "selection" in manifest[2]
+

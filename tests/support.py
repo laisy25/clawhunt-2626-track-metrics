@@ -135,10 +135,16 @@ def seed(session) -> dict[str, date]:
 
 
 def seed_bench(session, *, companies: int = 240, days: int = 90, as_of: date = DATA_AS_OF) -> list[uuid.UUID]:
-    """批量基准数据：240 家企业 × 90 天，一天一行，确定性伪随机计数。"""
+    """批量基准数据：240 家企业 × 90 天，一天一行，确定性伪随机计数。
+
+    企业 id 与 `scripts/bench_batch.py` 用同一个生成器（`scripts.demo_data.demo_company_ids`），
+    所以进程内基准与 PG 基准跑的是同一批 200 家企业，指纹一致。
+    """
     from datetime import timedelta
 
-    ids = [uuid.UUID(int=0x1000_0000_0000_4000_8000_0000_00000000 + i) for i in range(companies)]
+    from scripts.demo_data import demo_company_ids
+
+    ids = demo_company_ids(companies)
     payload: list[dict] = []
     for idx, company_id in enumerate(ids):
         for offset in range(days):

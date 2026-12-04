@@ -1,5 +1,5 @@
 backend=127.0.0.1:5437/track2626_http  data_as_of=2026-12-04  companies=240
-server=http://127.0.0.1:55304
+server=http://127.0.0.1:62272
 
 [1] GET 单查（服务 token）
     status=200  X-Data-As-Of=2026-12-04
@@ -15,7 +15,7 @@ server=http://127.0.0.1:55304
     status=403  error={'code': 'TRACK_BEHAVIOR_INTERNAL_ONLY', 'message': '行为层指标仅内部服务与员工可调用', 'details': {'role': 'member', 'required_roles': ['employee', 'service']}}
 
 [4] POST 批量 200 家 / window=90（服务 token）
-    status=200  X-Data-As-Of=2026-12-04  elapsed=30.8ms
+    status=200  X-Data-As-Of=2026-12-04  elapsed=31.6ms
     requested=200 returned=200 missing=0
     site_p50=621.0 site_p90=630.0
 
