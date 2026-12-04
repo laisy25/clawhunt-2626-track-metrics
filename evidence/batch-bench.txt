@@ -1,0 +1,9 @@
+batch benchmark · PostgreSQL 16.9 · uvicorn over 127.0.0.1
+companies=240 requested=200 window=90d iterations=40
+data_as_of=2026-12-04
+
+p50=31.6ms  p95=33.1ms  p99=34.1ms  max=34.2ms
+mean=31.7ms  min=29.9ms
+
+PASS
+budget: P95 < 300ms

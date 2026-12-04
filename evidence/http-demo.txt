@@ -1,0 +1,30 @@
+backend=127.0.0.1:5437/track2626_http  data_as_of=2026-12-04  companies=240
+server=http://127.0.0.1:55304
+
+[1] GET 单查（服务 token）
+    status=200  X-Data-As-Of=2026-12-04
+    period={'window': 30, 'start': '2026-11-05', 'end': '2026-12-04', 'data_as_of': '2026-12-04'}
+    active_days=26 event_checkins=25 resource_actions=206 faq_asks=13
+    site_p50=206.0 site_p90=216.0 sample=240 method=percentile_cont
+    health.resource_hall_behavior weight=0.2 raw=206 normalized=0.953704 points=19.0741
+
+[2] GET 单查（员工 token）
+    status=200  X-Data-As-Of=2026-12-04
+
+[3] GET 单查（会员 token）
+    status=403  error={'code': 'TRACK_BEHAVIOR_INTERNAL_ONLY', 'message': '行为层指标仅内部服务与员工可调用', 'details': {'role': 'member', 'required_roles': ['employee', 'service']}}
+
+[4] POST 批量 200 家 / window=90（服务 token）
+    status=200  X-Data-As-Of=2026-12-04  elapsed=30.8ms
+    requested=200 returned=200 missing=0
+    site_p50=621.0 site_p90=630.0
+
+[5] POST 批量（会员 token）
+    status=403  code=TRACK_BEHAVIOR_INTERNAL_ONLY
+
+[6] 参数与鉴权边界
+    window=31 -> 422 TRACK_BAD_WINDOW
+    无凭证 -> 401 TRACK_UNAUTHENTICATED
+    批量 201 家 -> 422 TRACK_BAD_REQUEST
+
+HTTP smoke: OK

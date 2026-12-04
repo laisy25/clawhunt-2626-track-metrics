@@ -1,0 +1,4 @@
+alembic: upgrade head 完成
+database: 127.0.0.1:5437/track2626_mig
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
